@@ -1,0 +1,20 @@
+{
+  "name": "ehab-fouad-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ehab Fouad personal website with contact form and admin panel",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "NODE_ENV=development ADMIN_PASSWORD=change-me node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "nodemailer": "^6.10.1"
+  }
+}
