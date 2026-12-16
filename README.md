@@ -36,7 +36,22 @@ Set these settings (environment variables) on the host:
 | `SITE_URL` | Your address, for example `https://ehabfouad.com`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Optional. They turn on an email alert for each new message. |
 
-### Railway (simplest)
+### Your own Ubuntu server (e.g. Hostinger VPS) — one command
+1. Point the domain at the server: in your DNS settings, set an **A** record for `@` and one for `www` to the server's IP. Delete any other A/AAAA records for `@` and `www`.
+2. In the server console (as root):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ehabfouad93/ehab-fouad-site/main/deploy/install.sh -o install.sh
+```
+
+```bash
+EMAIL=you@example.com bash install.sh
+```
+
+The script installs Node.js 22, Nginx and a free HTTPS certificate. It runs the site as a background service on `127.0.0.1:3100`, keeps the data in `/var/lib/ehab-site` and the settings in `/etc/ehab-site.env`, and prints a new admin password once. If another program already uses ports 80/443, it stops without changing anything.
+To update the site later, run the same command again.
+
+### Railway
 1. Create a new project from this GitHub repository.
 2. Add a **Volume** and mount it at `/data`.
 3. Under Variables, set `ADMIN_PASSWORD`, `DATA_DIR=/data` and `TRUST_PROXY=1`.

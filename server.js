@@ -247,6 +247,7 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => console.log(`Site running on http://localhost:${PORT}  (admin: /admin)`));
+  const HOST = process.env.HOST || "0.0.0.0";
+  app.listen(PORT, HOST, () => console.log(`Site running on http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}  (admin: /admin)`));
 }
 module.exports = { app, db };
