@@ -156,9 +156,10 @@ EOF
 }
 
 # ---------- 1. Make sure nothing else would be disturbed ----------
+echo "Installer version 3 (Nginx or Traefik)"
 say "Checking what already runs on this server"
 owners=$(ss -ltnpH '( sport = :80 or sport = :443 )' 2>/dev/null | grep -o 'users:(("[^"]*' | sed 's/users:(("//' | sort -u || true)
-if [ "$owners" = "docker-proxy" ] && command -v docker >/dev/null; then
+if grep -qw docker-proxy <<<"$owners" && command -v docker >/dev/null; then
   traefik=$(docker ps --format '{{.Names}} {{.Image}} {{.Ports}}' | awk '$2 ~ /traefik/ && /:443->/ {print $1; exit}')
   if [ -n "$traefik" ]; then traefik_mode "$traefik"; exit 0; fi
 fi
