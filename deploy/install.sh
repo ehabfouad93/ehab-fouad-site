@@ -26,10 +26,142 @@ stop() { printf '\n\033[1;31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || stop "Run this as root (or with sudo)."
 . /etc/os-release
 [ "${ID:-}" = "ubuntu" ] || stop "This script is for Ubuntu. Found: ${PRETTY_NAME:-unknown}."
+command -v openssl >/dev/null || { apt-get update -qq; apt-get install -y -qq openssl >/dev/null; }
+
+# ---------- Docker + Traefik mode ----------
+# Used when a Traefik container already owns ports 80/443 (e.g. Hostinger's
+# n8n template). The site then runs as a container that Traefik routes to,
+# and Traefik gets the HTTPS certificate. Other containers are not touched.
+traefik_mode() {
+  local T="$1" args net resolver websecure web names rule c_name=ehab-site vol=ehab-site-data
+  say "Found Traefik ($T). Adding the site as a container behind it."
+  command -v git >/dev/null || { apt-get update -qq; apt-get install -y -qq git >/dev/null; }
+
+  args=$(docker inspect -f '{{range .Config.Cmd}}{{println .}}{{end}}{{range .Args}}{{println .}}{{end}}' "$T" | sort -u)
+  grep -q -- '--providers.docker' <<<"$args" || stop "Traefik here does not read Docker containers (no --providers.docker). Nothing was changed."
+  resolver=$(grep -oE -- '--certificatesresolvers\.[A-Za-z0-9_-]+\.' <<<"$args" | head -1 | cut -d. -f2 || true)
+  [ -n "$resolver" ] || stop "Could not find Traefik's certificate setting. Nothing was changed. Send this to Claude:  docker inspect $T"
+  websecure=$(grep -E -- '--entrypoints\.[A-Za-z0-9_-]+\.address=:443$' <<<"$args" | head -1 | cut -d. -f2 || true)
+  web=$(grep -E -- '--entrypoints\.[A-Za-z0-9_-]+\.address=:80$' <<<"$args" | head -1 | cut -d. -f2 || true)
+  [ -n "$websecure" ] || stop "Could not find Traefik's HTTPS entry point. Nothing was changed. Send this to Claude:  docker inspect $T"
+  net=$(grep -oE -- '--providers\.docker\.network=[^ ]+' <<<"$args" | head -1 | cut -d= -f2 || true)
+  if [ -z "$net" ]; then
+    net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{println $k}}{{end}}' "$T" | grep -vE '^(host|none|)$' | head -1)
+  fi
+  [ -n "$net" ] || stop "Could not find Traefik's Docker network. Nothing was changed."
+  echo "Traefik settings: network=$net, https=$websecure, http=${web:-none}, certificates=$resolver"
+
+  # Which names already point at this server (a name that does not would block the certificate).
+  local server_ips ip n
+  server_ips=" $(hostname -I) "
+  names=()
+  for n in "$DOMAIN" "www.$DOMAIN"; do
+    ip=$(getent ahostsv4 "$n" | awk 'NR==1{print $1}' || true)
+    if [ -n "$ip" ] && [[ "$server_ips" == *" $ip "* ]]; then names+=("$n"); else echo "Skipping $n: it points to '${ip:-nowhere}', not this server."; fi
+  done
+  [ ${#names[@]} -gt 0 ] || stop "$DOMAIN does not point to this server yet. Set its DNS A record to this server's IP, wait 10-30 minutes, then run again."
+  rule=""
+  for n in "${names[@]}"; do rule="${rule:+$rule || }Host(\`$n\`)"; done
+
+  say "Getting the latest website code"
+  if [ -d "$APP_DIR/.git" ]; then
+    git -C "$APP_DIR" fetch --quiet origin main && git -C "$APP_DIR" reset --quiet --hard origin/main
+  else
+    git clone --quiet --depth 1 "$REPO" "$APP_DIR"
+  fi
+  git -C "$APP_DIR" log -1 --format='Version: %h  %s'
+
+  say "Building the site container"
+  docker build -q -t ehab-site:latest "$APP_DIR" >/dev/null
+
+  NEW_PASSWORD=""
+  if [ ! -f "$ENV_FILE" ]; then
+    NEW_PASSWORD=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 20)
+    umask 077
+    cat > "$ENV_FILE" <<EOF
+NODE_ENV=production
+PORT=3000
+DATA_DIR=/data
+TRUST_PROXY=1
+SITE_URL=https://$DOMAIN
+ADMIN_PASSWORD=$NEW_PASSWORD
+# Optional email alerts for new messages:
+# SMTP_HOST=smtp.office365.com
+# SMTP_PORT=587
+# SMTP_USER=
+# SMTP_PASS=
+# SMTP_FROM=
+EOF
+    umask 022
+    echo "Created $ENV_FILE"
+  else
+    echo "Keeping your existing settings in $ENV_FILE"
+  fi
+  chmod 600 "$ENV_FILE"
+
+  say "Starting the site"
+  docker rm -f "$c_name" >/dev/null 2>&1 || true
+  local labels=(
+    --label "traefik.enable=true"
+    --label "traefik.docker.network=$net"
+    --label "traefik.http.routers.ehabsite.rule=$rule"
+    --label "traefik.http.routers.ehabsite.entrypoints=$websecure"
+    --label "traefik.http.routers.ehabsite.tls=true"
+    --label "traefik.http.routers.ehabsite.tls.certresolver=$resolver"
+    --label "traefik.http.services.ehabsite.loadbalancer.server.port=3000"
+  )
+  if [ -n "$web" ]; then
+    labels+=(
+      --label "traefik.http.middlewares.ehabsite-https.redirectscheme.scheme=https"
+      --label "traefik.http.middlewares.ehabsite-https.redirectscheme.permanent=true"
+      --label "traefik.http.routers.ehabsite-http.rule=$rule"
+      --label "traefik.http.routers.ehabsite-http.entrypoints=$web"
+      --label "traefik.http.routers.ehabsite-http.middlewares=ehabsite-https"
+    )
+  fi
+  docker run -d --name "$c_name" --restart unless-stopped \
+    --network "$net" --env-file "$ENV_FILE" -v "$vol:/data" \
+    "${labels[@]}" ehab-site:latest >/dev/null
+
+  local ok=""
+  for _ in $(seq 1 30); do
+    if docker exec "$c_name" wget -qO- http://127.0.0.1:3000/healthz >/dev/null 2>&1; then ok=1; break; fi
+    sleep 1
+  done
+  [ -n "$ok" ] || { docker logs --tail 30 "$c_name"; stop "The site container did not start. The log is above."; }
+  echo "Site container is running."
+
+  say "Waiting for the HTTPS certificate (up to 90 seconds)"
+  local code=""
+  for _ in $(seq 1 30); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --resolve "${names[0]}:443:127.0.0.1" "https://${names[0]}/healthz" || true)
+    [ "$code" = "200" ] && curl -fsS --resolve "${names[0]}:443:127.0.0.1" "https://${names[0]}/healthz" >/dev/null 2>&1 && break
+    sleep 3
+  done
+  if curl -fsS --resolve "${names[0]}:443:127.0.0.1" "https://${names[0]}/healthz" >/dev/null 2>&1; then
+    echo "HTTPS works."
+  else
+    echo "The site is up, but the certificate is not ready yet. It usually arrives within a few minutes."
+    echo "If it still fails after 10 minutes, send Claude:  docker logs --tail 40 $T 2>&1 | grep -i -E 'acme|error|$DOMAIN'"
+  fi
+
+  say "Done"
+  echo "Website:  https://${names[0]}"
+  echo "Admin:    https://${names[0]}/admin"
+  if [ -n "$NEW_PASSWORD" ]; then
+    printf '\nYour admin password (shown only once, save it now):\n\n    \033[1m%s\033[0m\n\n' "$NEW_PASSWORD"
+    echo "To change it later: nano $ENV_FILE  then run this script again."
+  fi
+  echo "Your data is kept in the Docker volume '$vol'. To update later, run this same script again."
+}
 
 # ---------- 1. Make sure nothing else would be disturbed ----------
 say "Checking what already runs on this server"
 owners=$(ss -ltnpH '( sport = :80 or sport = :443 )' 2>/dev/null | grep -o 'users:(("[^"]*' | sed 's/users:(("//' | sort -u || true)
+if [ "$owners" = "docker-proxy" ] && command -v docker >/dev/null; then
+  traefik=$(docker ps --format '{{.Names}} {{.Image}} {{.Ports}}' | awk '$2 ~ /traefik/ && /:443->/ {print $1; exit}')
+  if [ -n "$traefik" ]; then traefik_mode "$traefik"; exit 0; fi
+fi
 for o in $owners; do
   [ "$o" = "nginx" ] || stop "Ports 80/443 are already used by '$o'. Nothing was changed. Send this message to whoever set up the server (or back to Claude) so the site can be added next to it."
 done

@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/ehabfouad93/ehab-fouad-site/main/de
 EMAIL=you@example.com bash install.sh
 ```
 
-The script installs Node.js 22, Nginx and a free HTTPS certificate. It runs the site as a background service on `127.0.0.1:3100`, keeps the data in `/var/lib/ehab-site` and the settings in `/etc/ehab-site.env`, and prints a new admin password once. If another program already uses ports 80/443, it stops without changing anything.
+The script installs Node.js 22, Nginx and a free HTTPS certificate. It runs the site as a background service on `127.0.0.1:3100`, keeps the data in `/var/lib/ehab-site` and the settings in `/etc/ehab-site.env`, and prints a new admin password once. If the server already runs Traefik in Docker (like Hostinger's n8n template), the script runs the site as a container behind Traefik and lets Traefik issue the HTTPS certificate. Data is kept in the Docker volume `ehab-site-data`. If another program already uses ports 80/443, the script stops without changing anything.
 To update the site later, run the same command again.
 
 ### Railway
