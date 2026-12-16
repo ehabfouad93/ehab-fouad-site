@@ -152,4 +152,13 @@ h2,.h2{margin:20px 0 48px;font-size:clamp(36px,4.4vw,60px);line-height:1.05;lett
   .job{grid-template-columns:1fr;gap:6px}.node{display:none}
   .ring{left:-30px;width:140px;height:140px}.ring svg{width:140px;height:140px}
 }
-@media (prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}.up,.reveal{opacity:1 !important;transform:none !important}.word{opacity:0}.word.on{opacity:1}}
+/* Reduced motion: drop entrance, bounce and pulse effects, but keep the
+   slow continuous loops (banner, logo slider, text ring) running. */
+@media (prefers-reduced-motion:reduce){
+  .up,.reveal{animation:none !important;transition:none !important;opacity:1 !important;transform:none !important}
+  .dot,.blob,.circle,.line,.word.on{animation:none !important}
+  .marq-track{animation-duration:40s}
+  .track{animation-duration:45s}
+  .ring{animation-duration:30s}
+  .word{opacity:0}.word.on{opacity:1}
+}
