@@ -12,6 +12,7 @@ h1,h2,h3{font-family:'Space Grotesk',sans-serif}
 @keyframes marq{to{transform:translateX(-50%)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-18px)}}
+@keyframes float-sm{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(198,244,50,.6)}100%{box-shadow:0 0 0 14px rgba(198,244,50,0)}}
 @keyframes word{from{opacity:0;transform:translateY(60%)}to{opacity:1;transform:none}}
 @keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
@@ -150,7 +151,9 @@ h2,.h2{margin:20px 0 48px;font-size:clamp(36px,4.4vw,60px);line-height:1.05;lett
 @media (max-width:640px){
   .wrap,.nav,.hero{padding-left:20px;padding-right:20px}
   .job{grid-template-columns:1fr;gap:6px}.node{display:none}
-  .ring{left:-30px;width:140px;height:140px}.ring svg{width:140px;height:140px}
+  /* Smaller text ring on phones, kept on screen, with the black dot centred in it. */
+  .ring{left:0;bottom:-50px;width:140px;height:140px}.ring svg{width:140px;height:140px}
+  .blob{left:45px;bottom:-5px;width:50px;height:50px;animation-name:float-sm}
 }
 /* Reduced motion: drop entrance, bounce and pulse effects, but keep the
    slow continuous loops (banner, logo slider, text ring) running. */
